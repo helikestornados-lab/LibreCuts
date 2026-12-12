@@ -30,9 +30,33 @@ class ProxyGenerationService : Service() {
 
     companion object {
         const val ACTION_PROXY_GENERATED = "com.tharunbirla.librecuts.ACTION_PROXY_GENERATED"
+        const val ACTION_PROXY_FAILED = "com.tharunbirla.librecuts.ACTION_PROXY_FAILED"
+
         const val EXTRA_SOURCE_URI = "extra_source_uri"
         const val EXTRA_PROXY_URI = "extra_proxy_uri"
         const val EXTRA_DEPENDENCY_ID = "extra_dependency_id"
+        const val EXTRA_ERROR = "extra_error"
+
+        // Optional profile metadata (clamped up to 8K max)
+        const val EXTRA_PROXY_WIDTH = "extra_proxy_width"
+        const val EXTRA_PROXY_HEIGHT = "extra_proxy_height"
+        const val EXTRA_PROXY_FPS = "extra_proxy_fps"
+
+        const val MAX_WIDTH = 7680
+        const val MAX_HEIGHT = 4320
+    }
+
+    private fun fpsTierLabel(fps: Int): String = when {
+        fps >= 512 -> "Extreme FPS ($fps)"
+        fps >= 120 -> "High FPS ($fps)"
+        fps > 0 -> "Standard FPS ($fps)"
+        else -> "Auto FPS"
+    }
+
+    private fun formatProxyProfile(width: Int, height: Int, fps: Int): String {
+        val w = if (width > 0) width.coerceAtMost(MAX_WIDTH) else MAX_WIDTH
+        val h = if (height > 0) height.coerceAtMost(MAX_HEIGHT) else MAX_HEIGHT
+        return "${w}x${h} • ${fpsTierLabel(fps)}"
     }
 
     override fun onCreate() {
@@ -47,24 +71,31 @@ class ProxyGenerationService : Service() {
             return START_NOT_STICKY
         }
 
-        val sourceUriStr = intent.getStringExtra(EXTRA_SOURCE_URI) ?: return START_NOT_STICKY
+        val sourceUriStr = intent.getStringExtra(EXTRA_SOURCE_URI) ?: run {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val sourceUri = Uri.parse(sourceUriStr)
-        val dependencyId = intent.getStringExtra(EXTRA_DEPENDENCY_ID) ?: return START_NOT_STICKY
-        
-        // Ensure cache directory exists for proxy
+        val dependencyId = intent.getStringExtra(EXTRA_DEPENDENCY_ID) ?: run {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val targetWidth = intent.getIntExtra(EXTRA_PROXY_WIDTH, 0)
+        val targetHeight = intent.getIntExtra(EXTRA_PROXY_HEIGHT, 0)
+        val targetFps = intent.getIntExtra(EXTRA_PROXY_FPS, 0)
+        val profileLabel = formatProxyProfile(targetWidth, targetHeight, targetFps)
+
         val cacheDir = File(cacheDir, "proxies")
         if (!cacheDir.exists()) cacheDir.mkdirs()
-        
+
         val proxyFileName = "proxy_${System.currentTimeMillis()}.mp4"
         val proxyFile = File(cacheDir, proxyFileName)
 
-        startForeground(NOTIFICATION_ID, buildNotification("Generating optimized playback proxy..."))
+        startForeground(NOTIFICATION_ID, buildNotification("Generating proxy ($profileLabel)..."))
 
         serviceScope.launch {
             try {
-                // Need to convert sourceUri to a real path for FFmpegKit if it's a content URI.
-                // For simplicity we will assume FFmpegKit handles SAF via its SAF protocol if it is content://
-                // or we use FFmpegKitConfig.getSafParameterForRead
                 val sourcePath = getSafPath(sourceUri)
 
                 val result = ffmpegEngine.generateScrubProxy(
@@ -75,21 +106,24 @@ class ProxyGenerationService : Service() {
                 when (result) {
                     is FFmpegRenderEngine.RenderResult.Success -> {
                         val proxyUri = Uri.fromFile(proxyFile)
-                        Log.d(TAG, "Proxy generated successfully: $proxyUri")
+                        Log.d(TAG, "Proxy generated successfully: $proxyUri ($profileLabel)")
                         broadcastSuccess(sourceUriStr, proxyUri.toString(), dependencyId)
                     }
                     is FFmpegRenderEngine.RenderResult.Failure -> {
                         Log.e(TAG, "Proxy generation failed: ${result.error}")
                         if (proxyFile.exists()) proxyFile.delete()
+                        broadcastFailure(sourceUriStr, dependencyId, result.error)
                     }
                     is FFmpegRenderEngine.RenderResult.Cancelled -> {
                         Log.w(TAG, "Proxy generation cancelled")
                         if (proxyFile.exists()) proxyFile.delete()
+                        broadcastFailure(sourceUriStr, dependencyId, "Proxy generation cancelled")
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Proxy generation exception", e)
                 if (proxyFile.exists()) proxyFile.delete()
+                broadcastFailure(sourceUriStr, dependencyId, e.message ?: "Unknown proxy error")
             } finally {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -98,13 +132,12 @@ class ProxyGenerationService : Service() {
 
         return START_NOT_STICKY
     }
-    
+
     private fun getSafPath(uri: Uri): String {
         return if (uri.scheme == "content") {
             try {
                 com.antonkarpenko.ffmpegkit.FFmpegKitConfig.getSafParameterForRead(this, uri)
             } catch (e: Exception) {
-                // Fallback to caching if saf parameter fails
                 uri.toString()
             }
         } else {
@@ -128,7 +161,7 @@ class ProxyGenerationService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("LibreCuts")
             .setContentText(title)
-            .setSmallIcon(R.drawable.ic_save_24) // Reusing save icon
+            .setSmallIcon(R.drawable.ic_save_24)
             .setProgress(0, 0, true)
             .setOngoing(true)
             .build()
@@ -143,8 +176,17 @@ class ProxyGenerationService : Service() {
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
     }
 
+    private fun broadcastFailure(sourceUriStr: String, dependencyId: String, error: String) {
+        val intent = Intent(ACTION_PROXY_FAILED).apply {
+            putExtra(EXTRA_SOURCE_URI, sourceUriStr)
+            putExtra(EXTRA_DEPENDENCY_ID, dependencyId)
+            putExtra(EXTRA_ERROR, error)
+        }
+        LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
-    
+
     override fun onDestroy() {
         super.onDestroy()
         serviceJob.cancel()
