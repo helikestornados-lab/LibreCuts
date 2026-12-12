@@ -59,8 +59,8 @@ class VideoEditingViewModel : ViewModel() {
     }
 
     fun setExportSettings(resolution: Int, fps: Int, audioOnly: Boolean) {
-        _exportResolution.value = resolution
-        _exportFps.value = fps
+        _exportResolution.value = resolution.coerceIn(144, 4320) // up to 8K vertical
+        _exportFps.value = fps.coerceIn(1, 1024)
         _exportAudioOnly.value = audioOnly
     }
 
@@ -1551,17 +1551,26 @@ class VideoEditingViewModel : ViewModel() {
                 cmd.append(" -c:a libmp3lame -b:a 192k")
             }
         } else {
-            val bitrate = when (_exportResolution.value) {
-                2160 -> "30M"
-                1440 -> "16M"
-                1080 -> "8M"
-                720 -> "5M"
-                480 -> "2M"
-                else -> "1M"
-            }
-            val defaultEncoder = context?.getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
-                ?.getString("default_encoder", "hardware") ?: "hardware"
-            val videoCodec = if (defaultEncoder == "software") "-c:v libx264 -pix_fmt yuv420p" else "-c:v h264_mediacodec -pix_fmt yuv420p -b:v $bitrate"
+            val res = _exportResolution.value
+val bitrate = when {
+    res >= 4320 -> "80M"
+    res >= 2160 -> "30M"
+    res >= 1440 -> "16M"
+    res >= 1080 -> "8M"
+    res >= 720 -> "5M"
+    res >= 480 -> "2M"
+    else -> "1M"
+}
+val defaultEncoder = context?.getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
+    ?.getString("default_encoder", "hardware") ?: "hardware"
+val videoCodec = if (res > 2160) {
+    if (defaultEncoder == "software") "-c:v libx265 -pix_fmt yuv420p -b:v $bitrate"
+    else "-c:v hevc_mediacodec -pix_fmt yuv420p -b:v $bitrate"
+} else {
+    if (defaultEncoder == "software") "-c:v libx264 -pix_fmt yuv420p"
+    else "-c:v h264_mediacodec -pix_fmt yuv420p -b:v $bitrate"
+}
+
             // If there are no video filters, we still need to apply the scale and fps output params
             if (!hasVideoFilters) {
                 cmd.append(" $videoCodec -vf scale=-2:${_exportResolution.value} -r ${_exportFps.value}")
