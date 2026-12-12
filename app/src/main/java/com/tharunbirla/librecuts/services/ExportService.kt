@@ -13,7 +13,6 @@ import android.os.Environment
 import android.os.IBinder
 import android.provider.MediaStore
 import android.util.Log
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.tharunbirla.librecuts.MainActivity
@@ -48,6 +47,31 @@ class ExportService : Service() {
         const val EXTRA_CONCAT_FILE_PATH = "extra_concat_file_path"
         const val EXTRA_TOTAL_DURATION_SECS = "extra_total_duration_secs"
         const val EXTRA_IS_AUDIO_ONLY = "extra_is_audio_only"
+
+        // Optional metadata for 8K ceiling & FPS tiering
+        const val EXTRA_TARGET_WIDTH = "extra_target_width"
+        const val EXTRA_TARGET_HEIGHT = "extra_target_height"
+        const val EXTRA_TARGET_FPS = "extra_target_fps"
+
+        const val MAX_EXPORT_WIDTH = 7680
+        const val MAX_EXPORT_HEIGHT = 4320
+    }
+
+    private fun describeFpsSection(fps: Int): String = when {
+        fps >= 512 -> "Extreme FPS ($fps)"
+        fps >= 120 -> "High FPS ($fps)"
+        fps > 0 -> "Standard FPS ($fps)"
+        else -> "Default FPS"
+    }
+
+    private fun formatResolutionCap(width: Int, height: Int): String {
+        val safeW = if (width > 0) width.coerceAtMost(MAX_EXPORT_WIDTH) else MAX_EXPORT_WIDTH
+        val safeH = if (height > 0) height.coerceAtMost(MAX_EXPORT_HEIGHT) else MAX_EXPORT_HEIGHT
+        return if (safeW == MAX_EXPORT_WIDTH && safeH == MAX_EXPORT_HEIGHT) {
+            "8K Max (${safeW}x${safeH})"
+        } else {
+            "${safeW}x${safeH} (8K Max)"
+        }
     }
 
     override fun onCreate() {
@@ -62,13 +86,31 @@ class ExportService : Service() {
             return START_NOT_STICKY
         }
 
-        val command = intent.getStringExtra(EXTRA_COMMAND) ?: return START_NOT_STICKY
-        val tempOutputPath = intent.getStringExtra(EXTRA_TEMP_OUTPUT_PATH) ?: return START_NOT_STICKY
+        val command = intent.getStringExtra(EXTRA_COMMAND)
+        val tempOutputPath = intent.getStringExtra(EXTRA_TEMP_OUTPUT_PATH)
+        if (command.isNullOrBlank() || tempOutputPath.isNullOrBlank()) {
+            Log.w(TAG, "Missing required export extras; stopping service")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         val concatFilePath = intent.getStringExtra(EXTRA_CONCAT_FILE_PATH)
         val durationSecs = intent.getDoubleExtra(EXTRA_TOTAL_DURATION_SECS, 0.0)
         val isAudioOnly = intent.getBooleanExtra(EXTRA_IS_AUDIO_ONLY, false)
+        val targetWidth = intent.getIntExtra(EXTRA_TARGET_WIDTH, MAX_EXPORT_WIDTH)
+        val targetHeight = intent.getIntExtra(EXTRA_TARGET_HEIGHT, MAX_EXPORT_HEIGHT)
+        val targetFps = intent.getIntExtra(EXTRA_TARGET_FPS, 0)
 
-        startForeground(NOTIFICATION_ID, buildNotification(0, "Exporting..."))
+        val profileSummary = if (isAudioOnly) {
+            "Audio Export"
+        } else {
+            "${formatResolutionCap(targetWidth, targetHeight)} • ${describeFpsSection(targetFps)}"
+        }
+
+        val tempFile = File(tempOutputPath)
+        val concatFile = concatFilePath?.let { File(it) }
+
+        startForeground(NOTIFICATION_ID, buildNotification(0, "Exporting...", profileSummary))
 
         serviceScope.launch {
             try {
@@ -76,19 +118,17 @@ class ExportService : Service() {
                     ffmpegCommand = command,
                     totalDurationSecs = durationSecs,
                     onProgress = { progress ->
-                        updateNotification(progress, "Exporting...")
-                        broadcastProgress(progress)
+                        val clamped = progress.coerceIn(0, 100)
+                        updateNotification(clamped, "Exporting...", profileSummary)
+                        broadcastProgress(clamped)
                     }
                 )
-
-                val tempFile = File(tempOutputPath)
-                val concatFile = concatFilePath?.let { File(it) }
 
                 when (result) {
                     is FFmpegRenderEngine.RenderResult.Success -> {
                         val savedUri = saveVideoToGallery(tempFile, isAudioOnly)
                         if (savedUri != null) {
-                            showCompletionNotification("Export Complete", "Video saved to gallery", savedUri)
+                            showCompletionNotification("Export Complete", "Saved to gallery ($profileSummary)", savedUri)
                             broadcastSuccess(savedUri.toString())
                             Log.d(TAG, "Export successful: $savedUri")
                         } else {
@@ -106,16 +146,13 @@ class ExportService : Service() {
                         broadcastFailure("Export cancelled")
                     }
                 }
-
-                // Cleanup temp files
-                if (tempFile.exists()) tempFile.delete()
-                if (concatFile?.exists() == true) concatFile.delete()
-
             } catch (e: Exception) {
                 Log.e(TAG, "Export exception", e)
                 showCompletionNotification("Export Failed", e.message ?: "Unknown error", null)
                 broadcastFailure(e.message ?: "Unknown error")
             } finally {
+                runCatching { if (tempFile.exists()) tempFile.delete() }
+                runCatching { if (concatFile?.exists() == true) concatFile.delete() }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -136,7 +173,7 @@ class ExportService : Service() {
         }
     }
 
-    private fun buildNotification(progress: Int, title: String): Notification {
+    private fun buildNotification(progress: Int, title: String, detail: String): Notification {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -144,9 +181,10 @@ class ExportService : Service() {
             this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val statusLine = if (progress > 0) "$progress% • $detail" else "Starting • $detail"
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
-            .setContentText(if (progress > 0) "$progress%" else "Starting...")
+            .setContentText(statusLine)
             .setSmallIcon(R.drawable.ic_save_24)
             .setProgress(100, progress, progress == 0)
             .setContentIntent(pendingIntent)
@@ -154,9 +192,9 @@ class ExportService : Service() {
             .build()
     }
 
-    private fun updateNotification(progress: Int, title: String) {
+    private fun updateNotification(progress: Int, title: String, detail: String) {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(progress, title))
+        manager.notify(NOTIFICATION_ID, buildNotification(progress, title, detail))
     }
 
     private fun showCompletionNotification(title: String, message: String, videoUri: Uri?) {
@@ -210,11 +248,11 @@ class ExportService : Service() {
         val mimeType = if (isAudioOnly) "audio/mpeg" else "video/mp4"
         val ext = if (isAudioOnly) ".mp3" else ".mp4"
         val prefix = if (isAudioOnly) "LibreCuts_Audio_" else "LibreCuts_"
-        
+
         val sharedPreferences = getSharedPreferences("librecuts_prefs", Context.MODE_PRIVATE)
         val prefKey = if (isAudioOnly) "export_audio_directory_uri" else "export_directory_uri"
         val customUriString = sharedPreferences.getString(prefKey, null)
-        
+
         if (customUriString != null) {
             try {
                 val treeUri = Uri.parse(customUriString)
