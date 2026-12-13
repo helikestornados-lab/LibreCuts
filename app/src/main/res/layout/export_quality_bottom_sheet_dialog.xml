@@ -65,7 +65,7 @@
             android:scrollbars="none"
             android:clipToPadding="false"
             android:layout_marginBottom="16dp">
-            
+
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/cgResolution"
                 android:layout_width="wrap_content"
@@ -73,48 +73,55 @@
                 app:singleSelection="true"
                 app:selectionRequired="true"
                 app:singleLine="true">
-                
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRes360"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="360p" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRes480"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="480p" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRes720"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="720p" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRes1080"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="1080p" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRes1440"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="1440p (2K)" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRes2160"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="2160p (4K)" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipRes4320"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="4320p (8K)" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
@@ -134,7 +141,7 @@
             android:scrollbars="none"
             android:clipToPadding="false"
             android:layout_marginBottom="16dp">
-            
+
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/cgFps"
                 android:layout_width="wrap_content"
@@ -142,41 +149,69 @@
                 app:singleSelection="true"
                 app:selectionRequired="true"
                 app:singleLine="true">
-                
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFps24"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="24" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFps25"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="25" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFps30"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="30" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFps50"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="50" />
-                    
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFps60"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="60" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipFps120"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="120" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipFps240"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="240" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipFps512"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="512" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipFps1024"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="1024" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
